@@ -145,10 +145,14 @@ The application uses Angular standalone components organized by feature:
    - Auto-fit mode: Automatically frames all photos in view
    - Smooth camera animations with damping
    - QR code for easy mobile access
-   - **Assumptions prompt** (`AssumptionsPromptComponent`) – once a visitor's click has zoomed into an item, a notification in the bottom-right corner (above the layout toggle on phones) asks "What do you see? What makes this possible?" and links to the external Tally assumptions form (`https://tally.so/r/0V8BRZ`) in a new tab, passing `workspace_id`, `item_id` and `screenshot_url` as query parameters (`screenshot_url` is left out for items without a screenshot)
-     - Only a visitor's click shows it: admins' clicks open the evaluation sidebar, and permalink or "show on map" zooms show nothing
-     - Shown only after the zoom lands; a background click during the zoom cancels it
+   - **Clicking an item** works the same for every viewer, admin or not: the camera zooms into it, then the assumptions prompt appears. There is no other click action; evaluations are not edited from the showcase
+   - **Assumptions prompt** (`AssumptionsPromptComponent`) – a notification in the bottom-right corner (above the layout toggle on phones) that asks "What do you see? What makes this possible?". Its "Record your assumptions" button opens the assumptions form in the sidebar
+     - Shown only after a click's zoom lands; a background click during the zoom cancels it. Permalink zooms show nothing
      - Dismissed by its close button, `Escape`, a background click or entering demo mode. Clicking another item replaces it
+   - **Assumptions sidebar** (`AssumptionsSidebarComponent`) – the showcase's only sidebar. It embeds the Tally assumptions form (`https://tally.so/embed/0V8BRZ`), passing `workspace_id`, `item_id` and `screenshot_url` as query parameters, which Tally reads into hidden fields (`screenshot_url` is left out for items without a screenshot). The URL is built by `assumptionsFormEmbedUrl()` in `showcase-ws/assumptions-form.ts`
+     - Non-modal and without a backdrop, so the screenshot stays visible beside it: on screens wider than 768px the camera pans left by half the sidebar's 500px width, so the item sits in the space that is left, and the zoom controls and layout toggle move clear of the panel. The pan is undone when the sidebar closes. On phones the sidebar covers the whole screen
+     - Focus moves to its close button when it opens. Its close button or `Escape` returns to the prompt (and focuses it); a background click, a click on another item or demo mode closes both
+     - `Escape` only reaches the showcase while focus is outside the form, since keys typed in the cross-origin Tally frame stay there
    - **Demo mode** (`DemoModeService`) – an unattended camera tour of the canvas, for wall displays. Items never move; the camera goes to them:
      1. One eased flight to the item where it already sits. The camera stays level: the item keeps its tilt on screen, so its string and labels read along the cone's own angles (`DEMO_ROLL_TO_ITEM` turns the roll back on). The framing (`ThreeRendererService.computeFocusFrame()`) fits the item's tilted footprint *plus* headroom above its top edge for the decoration (`DEMO_DECORATION_HEADROOM`) to ~62% of the viewport in whichever dimension is tighter, and centres that composition – so the labels never leave the viewport, portrait screens and steep tilts included
      2. Claim its high-res texture as the flight starts (`ThreeRendererService.setHighResPriorityId()`, tracked separately from the permalink target), so the swap lands before the camera arrives
@@ -423,7 +427,7 @@ The showcase supports four levels of access:
 
 2. **Editors** (with admin_key) 
    - Can drag all items in interactive layouts (SVG) at any time
-   - Can click items to edit evaluations in sidebar
+   - Click items like visitors do (zoom, then the assumptions prompt); evaluations are edited outside the showcase
    - Full editing permissions for all items
    - Can enable/disable/adjust the `drag_all` countdown timer
 

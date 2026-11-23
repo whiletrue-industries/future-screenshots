@@ -393,9 +393,19 @@ Floating, non-modal notices over the showcase canvas, such as the assumptions pr
 
 - Fixed bottom-right with a 16px inset (respecting `env(safe-area-inset-*)`). On phones (≤768px), full width less the gutters, lifted above the bottom layout toggle
 - `@color-creme` background, 12px radius, a `rgba(78, 2, 178, 0.22)` border and a `0 8px 22px rgba(0, 0, 0, 0.16)` shadow, text in `@color-darker-purple` with the showcase font
-- Links use `@color-purple`, are underlined and semibold, and say when they open a new tab (visually hidden text)
+- The action is a `<button>` styled as a link: `@color-purple`, underlined and semibold
 - A 32px round close button in the top-right corner with an `aria-label`
 - `role="status"` so screen readers announce the notice without moving focus. Slides in over 0.35s, with no animation under `prefers-reduced-motion`
+
+### Sidebar (Showcase)
+
+The panel that holds the assumptions form (`showcase-ws/assumptions-sidebar/`):
+
+- Fixed to the right edge, full height, 500px wide (the full screen width on phones). It has no backdrop, so the map and the zoomed item stay visible beside it
+- `@color-creme` background, a `rgba(78, 2, 178, 0.22)` left border and a `-8px 0 22px rgba(0, 0, 0, 0.12)` shadow. 56px top padding clears the close button, and 12px side padding sits around the embedded form, which uses a transparent background
+- A 40px round close button in the top-right corner, styled like the notification's
+- `role="dialog"` with an `aria-label`, and non-modal (no `aria-modal`). Slides in from the right over 0.3s, with no animation under `prefers-reduced-motion`
+- While it is open the showcase's zoom controls move left of it (`.sidebar-open`), and the layout toggle centres in the space that is left
 
 ## Layout Patterns
 
