@@ -44,27 +44,9 @@ export class CompleteEvaluationComponent {
 
   constructor(public api: ApiService, private http: HttpClient, private route: ActivatedRoute) {}
 
-  onShowOnMap(event: MouseEvent): void {
-    console.log('[COMPLETE_EVAL] onShowOnMap called');
+  onShowOnMap(): void {
+    // Navigate the top-level window, in case this page is framed
     const url = this.showOnMapLink();
-    const isFramed = typeof window !== 'undefined' && window.self !== window.top;
-    console.log('[COMPLETE_EVAL] isFramed:', isFramed, 'url:', url);
-
-    if (isFramed && window.parent) {
-      console.log('[COMPLETE_EVAL] Posting show-on-map message to parent window');
-      event.preventDefault();
-      window.parent.postMessage({
-        type: 'show-on-map',
-        itemId: this.api.itemId(),
-        workspaceId: this.api.workspaceId(),
-        apiKey: this.api.api_key(),
-        source: 'sidebar-iframe'
-      }, '*');
-      console.log('[COMPLETE_EVAL] Message posted');
-      return;
-    }
-
-    console.log('[COMPLETE_EVAL] Not in frame, navigating to:', url);
     if (typeof window !== 'undefined' && window.top) {
       window.top.location.href = url;
     } else {
