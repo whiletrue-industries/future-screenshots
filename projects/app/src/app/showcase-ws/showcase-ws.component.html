@@ -20,21 +20,6 @@
     class='hide-on-mobile qr-clickable'></app-qrcode>
 }
 
-<!-- Evaluation Sidebar (hidden while the demo tour runs) -->
-@if (!demoMode.active()) {
-  <app-evaluation-sidebar
-    [isOpen]='sidebarOpen() && canEditSelectedItem()'
-    [itemId]='selectedItemId()'
-    [itemKey]='selectedItemKey()'
-    [workspaceId]='workspace()'
-    [apiKey]='api_key()'
-    [adminKey]='admin_key()'
-    [lang]='lang()'
-    (close)='onSidebarClose()'
-    (metadataUpdated)='onMetadataUpdated($event)'
-  ></app-evaluation-sidebar>
-}
-
 <!-- Filters Bar (Admin only) -->
 @if (isAdmin() && !isLoading() && viewInitialized() && !demoMode.active()) {
   <div class='filters-bar-container' [class.open]='filtersBarOpen()'>
@@ -78,7 +63,7 @@
 
 <!-- Zoom Controls (Top Right) -->
 @if (!demoMode.active()) {
-<div class='zoom-controls' [class.sidebar-open]='sidebarOpen()'>
+<div class='zoom-controls' [class.sidebar-open]='assumptionsFormOpen()'>
   <div class='zoom-buttons'>
     <!-- Search Controls -->
     <div class='search-section'>
@@ -212,7 +197,7 @@
 
 <!-- Layout Selection Toggle (Visible to All Users) -->
 @if (!demoMode.active()) {
-<div class='layout-toggle-centered'>
+<div class='layout-toggle-centered' [class.sidebar-open]='assumptionsFormOpen()'>
   <div class='layout-toggle'>
     <div class='toggle-background'>
     </div>
@@ -289,15 +274,22 @@
 </div>
 }
 
-<!-- After a click zooms into an item: invite the viewer to record their assumptions about it -->
-@if (assumptionsPromptItem(); as item) {
+<!-- After a click zooms into an item: invite the viewer to record their assumptions about it,
+     in the form the sidebar opens (both stay off screen while the demo tour runs) -->
+@if (assumptions(); as state) {
   @if (!demoMode.active()) {
-    <app-assumptions-prompt
-      [workspaceId]='workspace()'
-      [itemId]='item.id'
-      [screenshotUrl]='item.screenshotUrl'
-      (dismiss)='dismissAssumptionsPrompt()'
-    ></app-assumptions-prompt>
+    @if (state.formOpen) {
+      <app-assumptions-sidebar
+        [workspaceId]='workspace()'
+        [item]='state.item'
+        (close)='closeAssumptionsForm()'
+      ></app-assumptions-sidebar>
+    } @else {
+      <app-assumptions-prompt
+        (open)='openAssumptionsForm()'
+        (dismiss)='closeAssumptions()'
+      ></app-assumptions-prompt>
+    }
   }
 }
 

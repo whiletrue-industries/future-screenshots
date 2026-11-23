@@ -254,6 +254,12 @@
         flex-direction: column;
         gap: 16px;
         align-items: center;
+        transition: left 0.3s ease-out;
+
+        // Centre in the space left of the assumptions sidebar (500px)
+        &.sidebar-open {
+            left: calc((100% - 500px) / 2);
+        }
         
         // Mobile responsive
         @media (max-width: 768px) {

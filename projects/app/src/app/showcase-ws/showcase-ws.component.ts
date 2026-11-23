@@ -1,11 +1,12 @@
-import { AfterViewInit, Component, computed, effect, ElementRef, signal, ViewChild, inject, OnDestroy, ChangeDetectorRef, DestroyRef } from '@angular/core';
+import { AfterViewInit, Component, computed, effect, ElementRef, signal, ViewChild, inject, OnDestroy, ChangeDetectorRef, DestroyRef, viewChild, afterNextRender, Injector } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, distinctUntilChanged, filter, firstValueFrom, forkJoin, from, fromEvent, interval, Observable, of, Subject, timer } from 'rxjs';
 import { PlatformService } from '../../platform.service';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
 import { QrcodeComponent } from "./qrcode/qrcode.component";
-import { EvaluationSidebarComponent } from "./evaluation-sidebar/evaluation-sidebar.component";
+import { AssumptionsSidebarComponent } from "./assumptions-sidebar/assumptions-sidebar.component";
+import { AssumptionsItem } from "./assumptions-form";
 import { FiltersBarComponent, FiltersBarState } from '../shared/filters-bar/filters-bar.component';
 import { TaxonomyService } from '../shared/taxonomy.service';
 import { NowTargetService, isNowTargetExpired } from '../shared/now-target.service';
@@ -53,11 +54,15 @@ const DRAG_ALL_ALLOWED_PROPERTIES = 'layout_x,layout_y,plausibility,favorable_fu
 
 @Component({
   selector: 'app-showcase-ws',
-  imports: [QrcodeComponent, EvaluationSidebarComponent, FiltersBarComponent, TaxonomyClustersOverlayComponent, TsneClustersOverlayComponent, DemoFocusOverlayComponent, AssumptionsPromptComponent],
+  imports: [QrcodeComponent, AssumptionsSidebarComponent, FiltersBarComponent, TaxonomyClustersOverlayComponent, TsneClustersOverlayComponent, DemoFocusOverlayComponent, AssumptionsPromptComponent],
   templateUrl: './showcase-ws.component.html',
   styleUrl: './showcase-ws.component.less'
 })
 export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
+  /** Width of the assumptions sidebar on wider screens (matches assumptions-sidebar.component.less). */
+  private static readonly SIDEBAR_WIDTH_PX = 500;
+  /** At or below this width the sidebar covers the whole screen (matches the mobile breakpoint). */
+  private static readonly SIDEBAR_FULL_WIDTH_MAX_PX = 768;
   @ViewChild('container', { static: true }) container!: ElementRef;
   @ViewChild('titleElement') titleElement?: ElementRef;
   private router = inject(Router);
@@ -99,10 +104,18 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
   /** ?loop=true – start the tour by itself once the canvas has settled. */
   private autoStartDemoMode = false;
   enableSvgAutoPositioning = signal(true);
-  /** The item whose "record your assumptions" prompt is showing, after a click zoomed into it. */
-  assumptionsPromptItem = signal<{ id: string; screenshotUrl: string | null } | null>(null);
+  /**
+   * The item a click zoomed into, and whether its assumptions form is open in
+   * the sidebar (otherwise the "record your assumptions" prompt is showing).
+   */
+  assumptions = signal<{ item: AssumptionsItem; formOpen: boolean } | null>(null);
+  assumptionsFormOpen = computed(() => this.assumptions()?.formOpen === true);
   /** The item a click is zooming into; its prompt shows once the zoom lands, unless it was dismissed meanwhile. */
   private pendingAssumptionsPromptId: string | null = null;
+  /** How far (px) the camera was shifted left to keep the item in view beside the open sidebar. */
+  private assumptionsCameraShift = 0;
+  private assumptionsPrompt = viewChild(AssumptionsPromptComponent);
+  private injector = inject(Injector);
   fisheyeEnabled = signal(false);
   currentZoomLevel = signal(1.0); // Track current zoom level for UI display
   fisheyeTaxonomyFocusLabel = signal<string | null>(null);
@@ -115,10 +128,6 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
 
   // Cluster labels for the TSNE layout, read from the server's t-SNE configuration.
   tsneClusterLabels = signal<TsneClusterLabel[]>([]);
-  
-  // Evaluation sidebar state
-  sidebarOpen = signal(false);
-  selectedItemId = signal<string | null>(null);
   
   // Permalink support - item to focus on after load
   focusItemId = signal<string | null>(null);
@@ -151,21 +160,8 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
   private isApplyingHashState = false;
   private initialLayoutPreparedBeforeLoad = false;
   
-  // Get the selected item's key (if available)
-  selectedItemKey = computed(() => {
-    const itemId = this.selectedItemId();
-    if (!itemId) return null;
-    const photo = this.photoRepository.getPhoto(itemId);
-    return photo?.metadata?.['item_key'] || null;
-  });
-  
   // Check if user has admin access
   isAdmin = computed(() => this.admin_key() !== '' && this.admin_key() !== 'ADMIN_KEY_NOT_SET');
-  
-  // Check if user can edit the selected item (either admin or has item_key)
-  canEditSelectedItem = computed(() => {
-    return this.isAdmin() || (this.selectedItemKey() !== null && this.selectedItemKey() !== '');
-  });
   
   // Filter counts for filters bar (computed from all photos)
   filterCounts = computed(() => {
@@ -700,9 +696,8 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
     }
 
     // Nothing may compete with the tour for the camera or the pointer
-    this.sidebarOpen.set(false);
-    this.dismissAssumptionsPrompt();
-    this.selectedItemId.set(null);
+    // (the tour takes the camera, so a sidebar's camera shift needs no undoing)
+    this.closeAssumptions({ restoreCamera: false });
     this.dragAllControlsOpen.set(false);
     this.searchActive.set(false);
     this.filtersBarOpen.set(false);
@@ -1191,20 +1186,6 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
   async ngAfterViewInit() {
     this.taxonomyService.fetch();
     if (this.platform.browser()) {
-      fromEvent<MessageEvent>(window, 'message').pipe(
-        takeUntilDestroyed(this.destroyRef)
-      ).subscribe((event) => {
-        const data = event.data;
-        if (!data || typeof data !== 'object') return;
-        if (data.type === 'show-on-map') {
-          const itemId = typeof data.itemId === 'string' ? data.itemId : null;
-          if (!itemId) return;
-          this.dismissAssumptionsPrompt();
-          this.sidebarOpen.set(false);
-          this.selectedItemId.set(null);
-          this.focusOnItem(itemId, { animateFromFull: true, fromShowOnMap: true });
-        }
-      });
       fromEvent(window, 'hashchange').pipe(
         takeUntilDestroyed(this.destroyRef)
       ).subscribe(() => this.applyHashStateFromUrl());
@@ -1234,9 +1215,13 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
-    // Escape also dismisses the "record your assumptions" prompt
-    if (event.key === 'Escape' && this.assumptionsPromptItem()) {
-      this.dismissAssumptionsPrompt();
+    // Escape closes the assumptions form (back to its prompt), then the prompt
+    if (event.key === 'Escape' && this.assumptions()) {
+      if (this.assumptionsFormOpen()) {
+        this.closeAssumptionsForm();
+      } else {
+        this.closeAssumptions();
+      }
       return;
     }
 
@@ -2239,32 +2224,24 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Handle photo click
-   * If user has edit permissions: open evaluation sidebar
-   * If user does not have edit permissions: trigger zoom animation (like "show on map")
+   * Handle photo click: zoom into the item, then invite the viewer to record
+   * their assumptions about it. The same for every viewer, admin or not.
    * Also updates URL hash with item ID
    */
   onPhotoClick(photoId: string): void {
     this.updateHashState({ itemId: photoId });
     // Bump z-index for this item
     this.updateActiveItemZIndex();
-    
-    if (this.isAdmin()) {
-      // User has edit permissions - open sidebar for evaluation
-      this.selectedItemId.set(photoId);
-      this.sidebarOpen.set(true);
-    } else {
-      // User does not have edit permissions - trigger zoom animation instead,
-      // then invite the viewer to record their assumptions about the item
-      this.assumptionsPromptItem.set(null);
-      this.pendingAssumptionsPromptId = photoId;
-      this.focusOnItem(photoId, { animateFromFull: true, fromShowOnMap: true })
-        .then((focused) => {
-          if (focused && this.pendingAssumptionsPromptId === photoId) {
-            this.showAssumptionsPrompt(photoId);
-          }
-        });
-    }
+
+    // The zoom below takes the camera, so there is no shift to undo
+    this.closeAssumptions({ restoreCamera: false });
+    this.pendingAssumptionsPromptId = photoId;
+    this.focusOnItem(photoId, { animateFromFull: true, fromShowOnMap: true })
+      .then((focused) => {
+        if (focused && this.pendingAssumptionsPromptId === photoId) {
+          this.showAssumptionsPrompt(photoId);
+        }
+      });
   }
 
   private showAssumptionsPrompt(itemId: string): void {
@@ -2274,15 +2251,58 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
     }
     // The placeholder stands in for a missing screenshot; it is no use to the form
     const screenshotUrl = this.photoRepository.getPhoto(itemId)?.metadata.screenshot_url;
-    this.assumptionsPromptItem.set({
-      id: itemId,
-      screenshotUrl: screenshotUrl && !screenshotUrl.startsWith('data:') ? screenshotUrl : null,
+    this.assumptions.set({
+      item: {
+        id: itemId,
+        screenshotUrl: screenshotUrl && !screenshotUrl.startsWith('data:') ? screenshotUrl : null,
+      },
+      formOpen: false,
     });
   }
 
-  dismissAssumptionsPrompt(): void {
+  /** Open the prompted item's assumptions form in the sidebar. */
+  openAssumptionsForm(): void {
+    const current = this.assumptions();
+    if (!current || current.formOpen) {
+      return;
+    }
+    this.assumptions.set({ ...current, formOpen: true });
+    // Keep the item in view: centre it in the space left of the sidebar.
+    // On narrow screens the sidebar covers everything, so there is nothing to gain.
+    if (window.innerWidth > ShowcaseWsComponent.SIDEBAR_FULL_WIDTH_MAX_PX) {
+      this.assumptionsCameraShift = ShowcaseWsComponent.SIDEBAR_WIDTH_PX / 2;
+      this.rendererService.panCamera(-this.assumptionsCameraShift, 0);
+    }
+  }
+
+  /** Close the sidebar's form, back to the item's prompt. */
+  closeAssumptionsForm(): void {
+    const current = this.assumptions();
+    if (!current?.formOpen) {
+      return;
+    }
+    this.restoreAssumptionsCamera();
+    this.assumptions.set({ ...current, formOpen: false });
+    // Focus was in the sidebar; hand it to the prompt that replaces it
+    afterNextRender(() => this.assumptionsPrompt()?.focus(), { injector: this.injector });
+  }
+
+  /** Dismiss the prompt and the form, and cancel a prompt still waiting on its zoom. */
+  closeAssumptions(options: { restoreCamera?: boolean } = {}): void {
     this.pendingAssumptionsPromptId = null;
-    this.assumptionsPromptItem.set(null);
+    if (options.restoreCamera === false) {
+      this.assumptionsCameraShift = 0;
+    } else {
+      this.restoreAssumptionsCamera();
+    }
+    this.assumptions.set(null);
+  }
+
+  private restoreAssumptionsCamera(): void {
+    if (this.assumptionsCameraShift) {
+      this.rendererService.panCamera(this.assumptionsCameraShift, 0);
+      this.assumptionsCameraShift = 0;
+    }
   }
 
   /**
@@ -2373,32 +2393,16 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  // Check if the current user is an editor (has admin_key)
-  canEdit = computed(() => this.isAdmin());
-  
   // Focus attempt configuration
   private readonly MAX_FOCUS_ATTEMPTS = 50; // 5 seconds max wait (50 * 100ms)
   private readonly FOCUS_RETRY_DELAY_MS = 100;
   private readonly DEFAULT_FOCUS_ZOOM = 800;
 
   /**
-   * Handle background click - close evaluation sidebar
+   * Handle background click - close the assumptions prompt and sidebar
    */
   onBackgroundClick(): void {
-    this.dismissAssumptionsPrompt();
-    this.sidebarOpen.set(false);
-    this.selectedItemId.set(null);
-    this.updateHashState({ itemId: null });
-    // Reset z-index for all items
-    this.resetAllItemsZIndex();
-  }
-
-  /**
-   * Handle sidebar close
-   */
-  onSidebarClose(): void {
-    this.sidebarOpen.set(false);
-    this.selectedItemId.set(null);
+    this.closeAssumptions();
     this.updateHashState({ itemId: null });
     // Reset z-index for all items
     this.resetAllItemsZIndex();
@@ -2521,29 +2525,6 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
 
     this.updateActiveItemZIndex();
   }
-
-  /**
-   * Handle metadata updates from the sidebar
-   */
-  async onMetadataUpdated(event: { itemId: string; metadata: any }): Promise<void> {
-    
-    const { itemId, metadata } = event;
-    const photo = this.photoRepository.getPhoto(itemId);
-    
-    if (photo) {
-      // Update photo metadata
-      photo.updateMetadata(metadata);
-      
-      // If on SVG layout with auto-positioning, trigger layout recalculation
-      if (this.currentLayout() === 'svg' && this.enableSvgAutoPositioning()) {
-        const authorId = photo.metadata['author_id'] as string;
-        if (authorId) {
-          await this.recalculateClusterLayout(authorId);
-        }
-      }
-    }
-  }
-
 
   ngOnDestroy() {
     this.demoMode.stop();
