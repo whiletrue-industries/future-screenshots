@@ -1,0 +1,74 @@
+@import '../../../common.less';
+
+// Width is shared with the showcase, which moves its controls and camera clear of the panel
+@sidebar-width: 500px;
+
+:host {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1002;
+    width: min(@sidebar-width, 100vw);
+    animation: assumptions-sidebar-in 0.3s ease-out;
+
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+    }
+}
+
+.panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 56px 12px 0;
+    box-sizing: border-box;
+    background: @color-creme;
+    border-left: 1px solid rgba(78, 2, 178, 0.22);
+    box-shadow: -8px 0 22px rgba(0, 0, 0, 0.12);
+}
+
+.close {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 40px;
+    height: 40px;
+    padding: 8px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: @color-dark-gray;
+    cursor: pointer;
+
+    svg {
+        width: 100%;
+        height: 100%;
+    }
+
+    &:hover {
+        background: @color-primary-100;
+        color: @color-purple;
+    }
+
+    &:focus-visible {
+        outline: 2px solid @color-purple;
+        outline-offset: 1px;
+    }
+}
+
+.form {
+    flex: 1;
+    width: 100%;
+    border: none;
+}
+
+@keyframes assumptions-sidebar-in {
+    from {
+        transform: translateX(100%);
+    }
+    to {
+        transform: translateX(0);
+    }
+}

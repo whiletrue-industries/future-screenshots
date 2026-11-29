@@ -97,7 +97,10 @@ export const ANIMATION_CONSTANTS = {
   DEMO_EXIT_GRACE_PERIOD: 500,
 
   /** Demo mode: blur and fade of everything but the focused item, eased in on arrival and out during the pull-back (seconds) */
-  DEMO_DIM_TRANSITION_DURATION: 0.8
+  DEMO_DIM_TRANSITION_DURATION: 0.8,
+
+  /** Assumptions form: light fade of everything but its item, eased in and out with the sidebar (seconds) */
+  FOCUS_SUBTLE_DIM_TRANSITION_DURATION: 0.3
 } as const;
 
 /**

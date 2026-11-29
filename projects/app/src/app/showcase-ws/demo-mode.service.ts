@@ -258,7 +258,7 @@ export class DemoModeService {
       }
       this.focusArrived.set(true);
       // Only now, with the item reached, does the rest of the map blur and fade
-      this.renderer.setDemoDimming(true);
+      this.renderer.setFocusDimming('strong');
 
       // 2. Dwell
       await this.sleep(ANIMATION_CONSTANTS.DEMO_HOLD_DURATION * 1000);
@@ -315,7 +315,7 @@ export class DemoModeService {
   private highlight(id: string | null): void {
     this.focusArrived.set(false);
     this.highlightedPhotoId.set(id);
-    this.renderer.setDemoFocusPhotoId(id);
+    this.renderer.setFocusPhotoId(id);
   }
 
   private isCurrentRun(runId: number): boolean {

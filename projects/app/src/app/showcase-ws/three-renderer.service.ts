@@ -8,6 +8,12 @@ import { ANIMATION_CONSTANTS } from './animation-constants';
 import { FisheyeEffectService } from './fisheye-effect.service';
 import { PlatformService } from '../../platform.service';
 
+/**
+ * How far the rest of the map recedes behind the focused item: not at all,
+ * a light fade (the assumptions form) or a blur and deep fade (the demo tour).
+ */
+export type FocusDimming = 'off' | 'subtle' | 'strong';
+
 export interface ThreeRendererOptions {
   photoWidth?: number;   // default PHOTO_CONSTANTS.PHOTO_WIDTH
   photoHeight?: number;  // default PHOTO_CONSTANTS.PHOTO_HEIGHT
@@ -61,14 +67,19 @@ export class ThreeRendererService {
   private renderer!: THREE.WebGLRenderer;
   private overlayRenderer: THREE.WebGLRenderer | null = null;
 
-  /** Demo mode: blur and fade applied to the main canvas once the camera has reached the highlighted item. */
-  private static readonly DEMO_DIM_BLUR_PX = 20;
-  private static readonly DEMO_DIM_OPACITY = 0.1;
-  /** Draw order that keeps the highlighted item in front if the overlay canvas cannot be created. */
-  private static readonly DEMO_FOCUS_RENDER_ORDER = 1000;
+  /** Blur and fade of the main canvas – everything but the focused item – for each dimming level. */
+  private static readonly FOCUS_DIMMING: Record<Exclude<FocusDimming, 'off'>, { blurPx: number; opacity: number; seconds: number }> = {
+    subtle: { blurPx: 0, opacity: 0.35, seconds: ANIMATION_CONSTANTS.FOCUS_SUBTLE_DIM_TRANSITION_DURATION },
+    strong: { blurPx: 20, opacity: 0.1, seconds: ANIMATION_CONSTANTS.DEMO_DIM_TRANSITION_DURATION },
+  };
+  /** Draw order that keeps the focused item in front if the overlay canvas cannot be created. */
+  private static readonly FOCUS_RENDER_ORDER = 1000;
 
-  /** Item the demo tour is highlighting: drawn sharp, on its own canvas, in front of everything else. */
-  private demoFocusPhotoId: string | null = null;
+  /**
+   * Item drawn sharp, on its own canvas, in front of everything else: the
+   * demo tour's current item, or the item whose assumptions form is open.
+   */
+  private focusPhotoId: string | null = null;
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
   private root!: THREE.Group;
@@ -1977,13 +1988,13 @@ export class ThreeRendererService {
 
   /**
    * Render the scene, lifting one mesh onto the overlay canvas when something
-   * has to sit above the HTML overlays: the demo tour's highlighted item, or
-   * else the top fisheye mesh.
+   * has to sit above the HTML overlays: the focused item (demo tour or
+   * assumptions form), or else the top fisheye mesh.
    */
   private renderScene(): void {
-    const demoFocusMesh = this.getDemoFocusMesh();
-    if (demoFocusMesh) {
-      this.renderDemoFocus(demoFocusMesh);
+    const focusMesh = this.getFocusMesh();
+    if (focusMesh) {
+      this.renderFocus(focusMesh);
       return;
     }
 
@@ -2027,12 +2038,13 @@ export class ThreeRendererService {
   }
 
   /**
-   * Demo mode rendering. Every other item goes to the main canvas, which CSS
-   * blurs and fades; the highlighted item goes to the overlay canvas, sharp and
-   * in front of everything. The map background – the strings – is drawn on the
-   * overlay too, so it stays sharp and keeps running over the faded items.
+   * Focus rendering. Every other item goes to the main canvas, which CSS
+   * dims (see {@link setFocusDimming}); the focused item goes to the overlay
+   * canvas, sharp and in front of everything. The map background – the
+   * strings – is drawn on the overlay too, so it stays sharp and keeps running
+   * over the faded items.
    */
-  private renderDemoFocus(focusMesh: THREE.Mesh): void {
+  private renderFocus(focusMesh: THREE.Mesh): void {
     this.ensureOverlayRenderer();
     if (!this.overlayRenderer) {
       // No overlay canvas: the raised renderOrder still keeps the item in front
@@ -2043,7 +2055,7 @@ export class ThreeRendererService {
     const background = this.svgBackgroundPlane;
     const backgroundWasVisible = background?.visible ?? false;
 
-    // Main canvas: everything but the highlighted item and the background
+    // Main canvas: everything but the focused item and the background
     focusMesh.visible = false;
     if (background) {
       background.visible = false;
@@ -2054,7 +2066,7 @@ export class ThreeRendererService {
       background.visible = backgroundWasVisible;
     }
 
-    // Overlay canvas: the background and the highlighted item only
+    // Overlay canvas: the background and the focused item only
     const children = this.root.children;
     const previousVisibility = children.map(child => child.visible);
     for (let i = 0; i < children.length; i++) {
@@ -2238,60 +2250,64 @@ export class ThreeRendererService {
   }
 
   /**
-   * Highlight the item the demo tour is focused on, or clear the highlight.
+   * Bring an item to the front, or let it go: the demo tour's current item,
+   * or the item whose assumptions form is open.
    *
    * While set, the item is rendered on the overlay canvas – always in front,
-   * never hidden by a neighbour. See {@link renderDemoFocus}. The rest of the
-   * canvas is dimmed separately, through {@link setDemoDimming}, once the
-   * camera has arrived; clearing the highlight lifts the dim as well.
+   * never hidden by a neighbour. See {@link renderFocus}. The rest of the
+   * canvas is dimmed separately, through {@link setFocusDimming}; clearing
+   * the focus lifts the dim as well.
    */
-  setDemoFocusPhotoId(photoId: string | null): void {
-    if (photoId === this.demoFocusPhotoId) {
+  setFocusPhotoId(photoId: string | null): void {
+    if (photoId === this.focusPhotoId) {
       return;
     }
 
-    const previous = this.demoFocusPhotoId ? this.photoIdToMesh.get(this.demoFocusPhotoId) : undefined;
+    const previous = this.focusPhotoId ? this.photoIdToMesh.get(this.focusPhotoId) : undefined;
     if (previous) {
       this.restoreBaseRenderOrder(previous, this.meshToPhotoData.get(previous));
     }
 
-    this.demoFocusPhotoId = photoId;
+    this.focusPhotoId = photoId;
 
     const mesh = photoId ? this.photoIdToMesh.get(photoId) : undefined;
     if (mesh) {
       // Only matters when there is no overlay canvas to lift the item onto
-      mesh.renderOrder = ThreeRendererService.DEMO_FOCUS_RENDER_ORDER;
+      mesh.renderOrder = ThreeRendererService.FOCUS_RENDER_ORDER;
     }
 
     if (!photoId) {
-      this.setDemoDimming(false);
+      this.setFocusDimming('off');
     }
     this.isSceneIdle = false; // Repaint even if the camera is at rest
   }
 
   /**
-   * Blur and fade the main canvas – everything but the highlighted item – or
-   * bring it back. The map stays fully visible during the flight; the demo
-   * tour turns this on once the camera has reached the item, and the CSS
-   * transition eases it in there and out over the pull-back.
+   * Dim the main canvas – everything but the focused item – or bring it back.
+   * A CSS transition eases the change in and out: the demo tour turns on its
+   * strong dim once the camera has reached the item, the assumptions form a
+   * subtle one as it opens.
    */
-  setDemoDimming(active: boolean): void {
+  setFocusDimming(level: FocusDimming): void {
     const canvas = this.renderer?.domElement;
     if (!canvas) {
       return;
     }
 
-    const seconds = ANIMATION_CONSTANTS.DEMO_DIM_TRANSITION_DURATION;
-    canvas.style.transition = `filter ${seconds}s ease, opacity ${seconds}s ease`;
-    canvas.style.filter = active ? `blur(${ThreeRendererService.DEMO_DIM_BLUR_PX}px)` : '';
-    canvas.style.opacity = active ? String(ThreeRendererService.DEMO_DIM_OPACITY) : '';
+    const dim = level === 'off' ? null : ThreeRendererService.FOCUS_DIMMING[level];
+    if (dim) {
+      // Fading out uses the duration of the dim being lifted, kept from when it was applied
+      canvas.style.transition = `filter ${dim.seconds}s ease, opacity ${dim.seconds}s ease`;
+    }
+    canvas.style.filter = dim?.blurPx ? `blur(${dim.blurPx}px)` : '';
+    canvas.style.opacity = dim ? String(dim.opacity) : '';
   }
 
-  private getDemoFocusMesh(): THREE.Mesh | null {
-    if (!this.demoFocusPhotoId) {
+  private getFocusMesh(): THREE.Mesh | null {
+    if (!this.focusPhotoId) {
       return null;
     }
-    const mesh = this.photoIdToMesh.get(this.demoFocusPhotoId);
+    const mesh = this.photoIdToMesh.get(this.focusPhotoId);
     return mesh && mesh.visible ? mesh : null;
   }
 

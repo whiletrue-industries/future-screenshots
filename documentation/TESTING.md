@@ -888,7 +888,7 @@ When validating the admin image replacement dialog:
 
 Demo mode drives the camera and unmounts the UI, so it is checked by hand in `/showcase-ws`:
 
-1. Click the demo toggle in the toolbar and verify the controls, logo and sidebar come off screen, the cursor disappears, and the QR code, workspace title and cluster labels stay
+1. Click the demo toggle in the toolbar and verify the controls, logo, assumptions prompt and sidebar come off screen, the cursor disappears, and the QR code, workspace title and cluster labels stay
 2. Verify one cycle: the camera flies to an item in one smooth move (the item keeps its tilt) with the map fully visible throughout; only once it lands does everything else blur and fade to near-white, the string wipes in from the left with the plausibility label, the clip(s) drop in on top of the string with the bold, uppercase PREFER/PREVENT label (no background; an "-ish" suffix lowercase in the other colour), it holds a few seconds, then everything clears and the camera zooms back out to the whole canvas
    - Repeat in a portrait window on a steeply tilted (prevent / preposterous) item: the labels and clips must stay fully inside the viewport
 3. Verify the focused item is sharp (full-resolution) by the time the camera settles, not after
@@ -898,6 +898,18 @@ Demo mode drives the camera and unmounts the UI, so it is checked by hand in `/s
 7. Repeat step 6 with a tap/click anywhere instead of `Escape`
 8. Verify the click that starts the tour does not immediately end it
 9. Load with `?loop=true` and no `admin_key`: the tour starts by itself once the canvas has settled, and `Escape`/tap still exits
+
+### Showcase Assumptions Form
+
+Checked by hand in `/showcase-ws`, once with only an `api_key` and once with an `admin_key` as well (the two must behave the same):
+
+1. Click an item: the camera zooms in, and only then does the prompt appear in the bottom-right corner
+2. Click "Record your assumptions": the sidebar slides in with the Tally form, focus lands on its close button, and on a wide screen the item slides left to stay in view while the zoom controls and layout toggle move clear of the panel. The other screenshots fade (no blur) while the item and the strings stay sharp
+3. Check the iframe's `src`: `workspace_id`, `item_id` and `screenshot_url` match the item
+4. `Escape`, and separately the sidebar's close button, go back to the prompt with focus on its button, the item returns to the centre, and the other screenshots fade back in
+5. With the sidebar open, click the map background: the sidebar and prompt both close
+6. Click an item and then the background before the zoom lands: no prompt appears
+7. At phone width (≤768px) the prompt sits above the layout toggle and the sidebar covers the screen
 
 ## Resources
 
