@@ -2267,6 +2267,7 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
       return;
     }
     this.assumptions.set({ ...current, formOpen: true });
+    this.highlightAssumptionsItem(current.item.id);
     // Keep the item in view: centre it in the space left of the sidebar.
     // On narrow screens the sidebar covers everything, so there is nothing to gain.
     if (window.innerWidth > ShowcaseWsComponent.SIDEBAR_FULL_WIDTH_MAX_PX) {
@@ -2282,6 +2283,7 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
       return;
     }
     this.restoreAssumptionsCamera();
+    this.highlightAssumptionsItem(null);
     this.assumptions.set({ ...current, formOpen: false });
     // Focus was in the sidebar; hand it to the prompt that replaces it
     afterNextRender(() => this.assumptionsPrompt()?.focus(), { injector: this.injector });
@@ -2295,7 +2297,21 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
     } else {
       this.restoreAssumptionsCamera();
     }
+    if (this.assumptionsFormOpen()) {
+      this.highlightAssumptionsItem(null);
+    }
     this.assumptions.set(null);
+  }
+
+  /**
+   * While the form is open, its item stays sharp in front and the rest of the
+   * map fades slightly, so it is clear which screenshot the form is about.
+   */
+  private highlightAssumptionsItem(itemId: string | null): void {
+    this.rendererService.setFocusPhotoId(itemId);
+    if (itemId) {
+      this.rendererService.setFocusDimming('subtle');
+    }
   }
 
   private restoreAssumptionsCamera(): void {

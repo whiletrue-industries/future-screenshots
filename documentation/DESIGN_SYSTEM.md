@@ -401,7 +401,7 @@ Floating, non-modal notices over the showcase canvas, such as the assumptions pr
 
 The panel that holds the assumptions form (`showcase-ws/assumptions-sidebar/`):
 
-- Fixed to the right edge, full height, 500px wide (the full screen width on phones). It has no backdrop, so the map and the zoomed item stay visible beside it
+- Fixed to the right edge, full height, 500px wide (the full screen width on phones). It has no backdrop, so the map and the zoomed item stay visible beside it. Instead the other screenshots fade to 35% opacity (no blur) while it is open, so the item the form is about stands out
 - `@color-creme` background, a `rgba(78, 2, 178, 0.22)` left border and a `-8px 0 22px rgba(0, 0, 0, 0.12)` shadow. 56px top padding clears the close button, and 12px side padding sits around the embedded form, which uses a transparent background
 - A 40px round close button in the top-right corner, styled like the notification's
 - `role="dialog"` with an `aria-label`, and non-modal (no `aria-modal`). Slides in from the right over 0.3s, with no animation under `prefers-reduced-motion`

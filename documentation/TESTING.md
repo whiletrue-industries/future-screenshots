@@ -904,9 +904,9 @@ Demo mode drives the camera and unmounts the UI, so it is checked by hand in `/s
 Checked by hand in `/showcase-ws`, once with only an `api_key` and once with an `admin_key` as well (the two must behave the same):
 
 1. Click an item: the camera zooms in, and only then does the prompt appear in the bottom-right corner
-2. Click "Record your assumptions": the sidebar slides in with the Tally form, focus lands on its close button, and on a wide screen the item slides left to stay in view while the zoom controls and layout toggle move clear of the panel
+2. Click "Record your assumptions": the sidebar slides in with the Tally form, focus lands on its close button, and on a wide screen the item slides left to stay in view while the zoom controls and layout toggle move clear of the panel. The other screenshots fade (no blur) while the item and the strings stay sharp
 3. Check the iframe's `src`: `workspace_id`, `item_id` and `screenshot_url` match the item
-4. `Escape`, and separately the sidebar's close button, go back to the prompt with focus on its button, and the item returns to the centre
+4. `Escape`, and separately the sidebar's close button, go back to the prompt with focus on its button, the item returns to the centre, and the other screenshots fade back in
 5. With the sidebar open, click the map background: the sidebar and prompt both close
 6. Click an item and then the background before the zoom lands: no prompt appears
 7. At phone width (≤768px) the prompt sits above the layout toggle and the sidebar covers the screen
