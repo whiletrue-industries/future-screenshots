@@ -1,16 +1,29 @@
 @import '../../../common.less';
 
-// Width is shared with the showcase, which moves its controls and camera clear of the panel
+// Sizes are shared with the showcase (ShowcaseWsComponent), which frames the
+// item in the space the panel leaves free and moves its controls clear of it
 @sidebar-width: 500px;
+@drawer-height: 60;     // % of the screen height, on phones
+@drawer-breakpoint: 768px;
 
+// A sidebar on the right; a drawer along the bottom on phones
 :host {
     position: fixed;
     top: 0;
     right: 0;
     bottom: 0;
     z-index: 1002;
-    width: min(@sidebar-width, 100vw);
+    width: @sidebar-width;
     animation: assumptions-sidebar-in 0.3s ease-out;
+
+    @media (max-width: @drawer-breakpoint) {
+        top: auto;
+        left: 0;
+        width: auto;
+        height: ~"@{drawer-height}vh";
+        height: ~"@{drawer-height}dvh";
+        animation-name: assumptions-drawer-in;
+    }
 
     @media (prefers-reduced-motion: reduce) {
         animation: none;
@@ -27,6 +40,14 @@
     background: @color-creme;
     border-left: 1px solid rgba(78, 2, 178, 0.22);
     box-shadow: -8px 0 22px rgba(0, 0, 0, 0.12);
+
+    @media (max-width: @drawer-breakpoint) {
+        padding: 48px 8px env(safe-area-inset-bottom);
+        border-left: none;
+        border-top: 1px solid rgba(78, 2, 178, 0.22);
+        border-radius: 16px 16px 0 0;
+        box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.12);
+    }
 }
 
 .close {
@@ -34,6 +55,12 @@
     top: 12px;
     right: 12px;
     width: 40px;
+
+    @media (max-width: @drawer-breakpoint) {
+        top: 6px;
+        right: 8px;
+    }
+
     height: 40px;
     padding: 8px;
     border: none;
@@ -70,5 +97,14 @@
     }
     to {
         transform: translateX(0);
+    }
+}
+
+@keyframes assumptions-drawer-in {
+    from {
+        transform: translateY(100%);
+    }
+    to {
+        transform: translateY(0);
     }
 }
