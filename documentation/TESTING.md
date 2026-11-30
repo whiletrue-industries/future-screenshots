@@ -904,12 +904,21 @@ Demo mode drives the camera and unmounts the UI, so it is checked by hand in `/s
 Checked by hand in `/showcase-ws`, once with only an `api_key` and once with an `admin_key` as well (the two must behave the same):
 
 1. Click an item: the camera zooms in, and only then does the prompt appear in the bottom-right corner
-2. Click "Record your assumptions": the sidebar slides in with the Tally form, focus lands on its close button, and on a wide screen the item slides left to stay in view while the zoom controls and layout toggle move clear of the panel. The other screenshots fade (no blur) while the item and the strings stay sharp
+2. Click "Record your assumptions": the sidebar slides in with the Tally form, and focus lands on its close button. The item is framed, centred, in the space left of the panel, while the zoom controls and layout toggle move clear of it. The other screenshots fade (no blur) while the item and the strings stay sharp
 3. Check the iframe's `src`: `workspace_id`, `item_id` and `screenshot_url` match the item
-4. `Escape`, and separately the sidebar's close button, go back to the prompt with focus on its button, the item returns to the centre, and the other screenshots fade back in
-5. With the sidebar open, click the map background: the sidebar and prompt both close
-6. Click an item and then the background before the zoom lands: no prompt appears
-7. At phone width (≤768px) the prompt sits above the layout toggle and the sidebar covers the screen
+4. With the form open, the view stays on the item:
+   - Dragging the map and the arrow keys don't move it
+   - Clicking the background or another item does nothing; the form stays open
+   - Zooming out (wheel, `-`, the zoom-out button) stops at the framing
+   - Zooming in (wheel or double-click away from the item too) keeps the item centred, and the reset-view button returns to the framing
+5. Resize the window with the form open: the item is reframed in the new free space
+6. `Escape`, and separately the sidebar's close button, go back to the prompt with focus on its button. The other screenshots fade back in, and dragging the map works again
+7. Switch layouts with the form open: the form and prompt close
+8. Click an item and then the background before the zoom lands: no prompt appears
+9. At phone width (≤768px):
+   - The prompt sits above the layout toggle
+   - The form opens as a drawer from the bottom, 60% of the screen tall, with the item framed above it
+   - One-finger and two-finger drags don't move the view; pinching zooms in around the item
 
 ## Resources
 
