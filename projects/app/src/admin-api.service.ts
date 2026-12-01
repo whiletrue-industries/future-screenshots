@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { catchError, map, Observable, of, switchMap } from 'rxjs';
 import { AuthService } from './app/auth.service';
@@ -28,12 +28,21 @@ export class AdminApiService {
 
   constructor(private http: HttpClient, private auth: AuthService) { }
 
+  /**
+   * `GET /`: the admin screens' root call, authenticated with the Firebase ID token.
+   * A 401 means the signed-in account is not an admin of this database (or its
+   * token is no good), so the user is signed out and sent back to the sign-in page.
+   * Callers must wait for `AuthService.token$` before calling this.
+   */
   listWorkspaces(): Observable<any[]> {
     const headers: any = { 'Authorization': 'Bearer ' + this.auth.token() };
     return this.http.get<any[]>(`${this.CHRONOMAPS_API_URL}/`, { headers }).pipe(
       map((response: any) => response.workspaces || []),
-      catchError((error) => {
+      catchError((error: unknown) => {
         console.error('Error fetching workspaces:', error);
+        if (error instanceof HttpErrorResponse && error.status === 401) {
+          this.auth.logout('unauthorized');
+        }
         return of([]); // Return an empty array on error
       })
     );
