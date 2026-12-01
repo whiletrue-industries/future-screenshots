@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AdminApiService } from '../../../admin-api.service';
 import { WorkspaceItemComponent } from "../workspace-item/workspace-item.component";
-import { Observable, delay, filter, of, switchMap, take } from 'rxjs';
+import { Observable, of, switchMap, take } from 'rxjs';
 import { AuthService } from '../../auth.service';
 import { NowTarget, NowTargetService, normalizeNowMode } from '../../shared/now-target.service';
 import { Router, RouterModule } from '@angular/router';
@@ -22,7 +23,14 @@ type OrderBy = 'date' | 'screenshots' | 'completion';
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class AdminComponent implements OnInit {
+  private adminApi = inject(AdminApiService);
+  private auth = inject(AuthService);
+  private router = inject(Router);
   private nowTargetService = inject(NowTargetService);
+  private destroyRef = inject(DestroyRef);
+
+  /** Email of the signed-in admin, shown next to the log out button. */
+  userEmail = this.auth.email;
 
   workspaces = signal<any[]>([]);
   successMessage = signal<string | null>(null);
@@ -146,8 +154,6 @@ export class AdminComponent implements OnInit {
     return list;
   });
 
-  constructor(private adminApi: AdminApiService, private auth: AuthService, private router: Router) {}
-
   ngOnInit() {
     // Check for success message from navigation state
     const navigation = this.router.getCurrentNavigation();
@@ -157,11 +163,16 @@ export class AdminComponent implements OnInit {
       setTimeout(() => this.successMessage.set(null), 5000);
     }
 
-    this.auth.user.pipe(filter(user => !!user), take(1), delay(0)).subscribe(() => {
-      console.log('AUTH TOKEN:', this.auth.token());
+    // Wait for the ID token, not just the user: `GET /` sent without it answers 401,
+    // which signs the user out.
+    this.auth.token$.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       this.loadWorkspaces();
       this.nowTargetService.load().subscribe();
     });
+  }
+
+  logout(): void {
+    this.auth.logout();
   }
 
   /**

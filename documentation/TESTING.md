@@ -866,6 +866,17 @@ it('should save to local storage', () => {
 
 ## Manual QA Scenarios (Admin)
 
+### Sign-in, Log Out and Non-admin Accounts
+
+You need two Google accounts: one on the database's admin list (`config/config.admins`) and one that isn't.
+
+1. Sign in at `/admin/login` with the admin account: the dashboard loads the workspace list, and the top bar shows the account's email and a **Log out** button
+2. Tab to **Log out**: it gets a visible focus ring. Press `Enter`: you land on `/admin/login` with no warning, and opening `/admin` again sends you back to sign-in
+3. Sign in with the non-admin account: `GET /` answers 401, you are signed out and land on `/admin/login` with a "doesn't have admin access" notice
+4. Click **Login with Google** again: Google shows the account chooser. Pick the admin account and the dashboard loads; the notice is gone
+5. Repeat step 3 from `/admin/all`: same result
+6. At phone width (≤600px) the email is hidden and **Log out** stays on screen
+
 ### Image Replacement Crop Flow
 
 When validating the admin image replacement dialog:

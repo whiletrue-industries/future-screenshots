@@ -7,7 +7,10 @@
     <div class="actions">
       <a routerLink="/admin/all" class="moderate-all-btn" aria-label="Browse all workspaces">🔍 All</a>
       <a routerLink="/admin/new" class="create-workspace-btn" aria-label="Create new workspace">+ add</a>
-      <a routerLink="/settings" class="settings" aria-label="Settings">⚙️</a>
+      @if (userEmail()) {
+        <span class="user-email" title="Signed in as {{ userEmail() }}">{{ userEmail() }}</span>
+      }
+      <button type="button" class="logout-btn" (click)="logout()">Log out</button>
     </div>
   </header>
 
