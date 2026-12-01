@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { Auth, GoogleAuthProvider, AuthProvider, signInWithPopup } from '@angular/fire/auth';
 import { filter, take } from 'rxjs';
 import { AuthService } from '../../auth.service';
@@ -8,14 +8,22 @@ import { Router } from '@angular/router';
   selector: 'app-login',
   imports: [],
   templateUrl: './login.component.html',
-  styleUrl: './login.component.less'
+  styleUrl: './login.component.less',
+  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class LoginComponent {
-  constructor(private afAuth: Auth, private auth: AuthService, private router: Router) {
-  }
-  
+  private afAuth = inject(Auth);
+  private auth = inject(AuthService);
+  private router = inject(Router);
+
+  /** Why the user was signed out, when it wasn't their choice. */
+  logoutReason = this.auth.logoutReason;
+
   loginGoogle() {
-    this.login(new GoogleAuthProvider());
+    const provider = new GoogleAuthProvider();
+    // Always show Google's account chooser, so a rejected account can be swapped for another.
+    provider.setCustomParameters({ prompt: 'select_account' });
+    this.login(provider);
   }
 
   login(provider: AuthProvider) {
@@ -23,6 +31,7 @@ export class LoginComponent {
     this.auth.user.pipe(filter((user) => !!user),take(1)).subscribe(user => {
       if (user) {
         // User is logged in - redirect to home
+        this.auth.logoutReason.set(null);
         this.router.navigate(['/admin']);
       }
     });
