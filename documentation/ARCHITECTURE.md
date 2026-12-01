@@ -213,10 +213,12 @@ The application uses Angular standalone components organized by feature:
 #### Admin Components
 
 10. **Admin Login** (`/admin/login`)
-    - Admin authentication interface
+    - Google sign-in (Firebase Auth popup, always showing Google's account chooser)
+    - Explains an automatic sign-out when the account isn't an admin (see [Authentication Flow](#authentication-flow))
 
 11. **Admin Dashboard** (`/admin`)
     - Lists all workspaces with filtering, search and ordering
+    - Top bar shows the signed-in email and a **Log out** button
     - Per-workspace links to moderation, ingest flows and the map
     - **NOW badge**: marks one workspace as the `/#now` quick-link target and optionally sets an end time (see [`/#now` Quick Link](#now-quick-link))
 
@@ -267,10 +269,10 @@ The application uses Angular standalone components organized by feature:
   - Session data
 - Provides reactive state updates across components
 
-**AuthService** (`projects/app/src/app/admin/auth.service.ts`)
-- Firebase Authentication integration
-- Admin user management
-- Session persistence
+**AuthService** (`projects/app/src/app/auth.service.ts`)
+- Firebase Authentication integration; the session persists in the browser (Firebase's IndexedDB persistence)
+- Exposes the user (`user`), the Firebase ID token (`token` signal, `token$` once it exists) and the signed-in `email`
+- `logout(reason?)` signs out and returns to `/admin/login`; `logoutReason` tells the sign-in page why when the sign-out was automatic
 
 **PlatformService** (`projects/app/src/app/platform.service.ts`)
 - Browser vs SSR detection
@@ -304,6 +306,7 @@ The application uses Angular standalone components organized by feature:
 
 **AdminApiService** (`projects/app/src/admin-api.service.ts`)
 - Admin-specific operations
+- `listWorkspaces()` (`GET /`) is the admin screens' root call; a 401 from it signs the user out (see [Authentication Flow](#authentication-flow))
 - Moderation actions
 - Workspace management
 - Writes to the server's global key-value store (`setGlobalKey()`, `setNowTarget()`) using the admin's Firebase token
@@ -361,6 +364,15 @@ User → Password Prompt → Session Storage → Access Granted
 Admin Mode:
 User → Admin Login → Firebase Auth → AuthService → Admin Interface
 ```
+
+#### Admin sign-in and the root call
+
+1. `/admin/login` signs in with Google (Firebase Auth). Any Google account can sign in to Firebase; being an admin is decided by the API server.
+2. `AuthGuard` lets any signed-in user into `/admin`, `/admin/all`, `/admin/new` and `/admin/edit/:id`.
+3. The dashboard (`/admin`) and `/admin/all` start with the **root call**, `GET /` (`AdminApiService.listWorkspaces()`), sent as `Authorization: Bearer <Firebase ID token>`. They wait for the ID token (`AuthService.token$`) first, because `getIdToken()` is async and a request without it would be rejected.
+4. The server accepts the token only if its email is in the database's admin list (`config/config.admins`); otherwise it answers **401**.
+5. On a 401 from the root call, `listWorkspaces()` calls `AuthService.logout('unauthorized')`: Firebase signs out and the user lands on `/admin/login`, which says the account has no admin access. The Google popup shows the account chooser, so they can pick another account. This is deliberately limited to `GET /`; a 401 from any other request does not sign the user out.
+6. Admins sign out themselves with the **Log out** button in the dashboard's top bar.
 
 ### Showcase Data Flow
 
@@ -658,7 +670,7 @@ GitHub Pages deployment
 
 1. **Public Access:** Password-protected workspaces
 2. **Collaborator Access:** API key required for submissions
-3. **Admin Access:** Firebase Authentication + admin API key
+3. **Admin Access:** Firebase Authentication (the account's email must be on the database's admin list) + admin API key
 
 ### API Security
 
