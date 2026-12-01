@@ -399,13 +399,20 @@ Floating, non-modal notices over the showcase canvas, such as the assumptions pr
 
 ### Sidebar (Showcase)
 
-The panel that holds the assumptions form (`showcase-ws/assumptions-sidebar/`):
+The panel that holds the assumptions form (`showcase-ws/assumptions-sidebar/`). It is a sidebar on desktop and a bottom drawer on phones:
 
-- Fixed to the right edge, full height, 500px wide (the full screen width on phones). It has no backdrop, so the map and the zoomed item stay visible beside it. Instead the other screenshots fade to 35% opacity (no blur) while it is open, so the item the form is about stands out
-- `@color-creme` background, a `rgba(78, 2, 178, 0.22)` left border and a `-8px 0 22px rgba(0, 0, 0, 0.12)` shadow. 56px top padding clears the close button, and 12px side padding sits around the embedded form, which uses a transparent background
+| | Sidebar (>768px) | Drawer (≤768px) |
+|---|---|---|
+| Position | Right edge, full height, 500px wide | Bottom edge, full width, 60% of the screen height (`dvh`, falling back to `vh`) |
+| Edge | `rgba(78, 2, 178, 0.22)` left border, `-8px 0 22px rgba(0, 0, 0, 0.12)` shadow | The same border along the top, 16px rounded top corners, `0 -8px 22px` shadow |
+| Padding | 56px top (clears the close button), 12px sides | 48px top, 8px sides, the safe-area inset at the bottom |
+| Enters | Slides in from the right over 0.3s | Slides up over 0.3s |
+
+- Both have the `@color-creme` background, around the embedded form, which uses a transparent background
 - A 40px round close button in the top-right corner, styled like the notification's
-- `role="dialog"` with an `aria-label`, and non-modal (no `aria-modal`). Slides in from the right over 0.3s, with no animation under `prefers-reduced-motion`
-- While it is open the showcase's zoom controls move left of it (`.sidebar-open`), and the layout toggle centres in the space that is left
+- No backdrop, so the zoomed item stays in view beside or above the panel, held there while it is open. Instead the other screenshots fade to 35% opacity (no blur), so the item the form is about stands out
+- `role="dialog"` with an `aria-label`, and non-modal (no `aria-modal`). No animation under `prefers-reduced-motion`
+- On desktop, while it is open the showcase's zoom controls move left of it (`.sidebar-open`), and the layout toggle centres in the space that is left. On phones the controls stay put, and the drawer covers the layout toggle
 
 ## Layout Patterns
 

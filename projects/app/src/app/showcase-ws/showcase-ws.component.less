@@ -256,9 +256,12 @@
         align-items: center;
         transition: left 0.3s ease-out;
 
-        // Centre in the space left of the assumptions sidebar (500px)
+        // Centre in the space left of the assumptions sidebar (500px);
+        // on phones the form is a bottom drawer, which covers the toggle
         &.sidebar-open {
-            left: calc((100% - 500px) / 2);
+            @media (min-width: 769px) {
+                left: calc((100% - 500px) / 2);
+            }
         }
         
         // Mobile responsive
@@ -525,8 +528,11 @@
         transition: right 0.3s ease-out;
         pointer-events: auto; // Ensure controls are interactive
 
+        // Clear of the assumptions sidebar; on phones its bottom drawer leaves the controls be
         &.sidebar-open {
-            right: 520px; // Sidebar width (500px) + margin (20px)
+            @media (min-width: 769px) {
+                right: 520px; // Sidebar width (500px) + margin (20px)
+            }
         }
         
         // Show zoom controls on all screen sizes, including mobile

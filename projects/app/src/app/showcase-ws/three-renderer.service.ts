@@ -14,6 +14,14 @@ import { PlatformService } from '../../platform.service';
  */
 export type FocusDimming = 'off' | 'subtle' | 'strong';
 
+/** Pixels of the screen a panel covers, on each side. */
+export interface ScreenInsets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
 export interface ThreeRendererOptions {
   photoWidth?: number;   // default PHOTO_CONSTANTS.PHOTO_WIDTH
   photoHeight?: number;  // default PHOTO_CONSTANTS.PHOTO_HEIGHT
@@ -80,6 +88,16 @@ export class ThreeRendererService {
    * demo tour's current item, or the item whose assumptions form is open.
    */
   private focusPhotoId: string | null = null;
+
+  /**
+   * The view held on one item (the one whose assumptions form is open): no
+   * panning, and zoom only in, around the item, never out past the framing
+   * that fits it into the part of the screen the insets leave free. The insets
+   * are read on demand, so a resize reframes against the panel's new size.
+   */
+  private focusLock: { photoId: string; insets: () => ScreenInsets } | null = null;
+  /** Share of the free area, in its tighter dimension, the locked item fills. */
+  private static readonly FOCUS_LOCK_FILL = 0.75;
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
   private root!: THREE.Group;
@@ -539,6 +557,11 @@ export class ThreeRendererService {
     this.bounds = this.expandBoundsForCompositionMargin(bounds, this.MAX_COMPOSITION_MARGIN_RATIO);
     this.recomputeZoomLimits();
 
+    // The view is held on an item; new bounds must not pull it away
+    if (this.focusLock) {
+      return Promise.resolve();
+    }
+
     const shouldFit = this.cameraMode === 'auto-fit' || options?.force;
     if (!shouldFit) {
       this.clampCameraToBounds();
@@ -662,6 +685,10 @@ export class ThreeRendererService {
    * Reset camera view to fit all content
    */
   resetCameraView(animated = true, durationSec = 0.5): Promise<void> {
+    if (this.focusLock) {
+      // "Fit" means the locked item's framing while the view is held on it
+      return this.zoomLocked(Infinity, animated ? durationSec : 0);
+    }
     return this.setSceneBounds(this.contentBounds, { animate: animated, force: true, duration: durationSec });
   }
 
@@ -729,6 +756,10 @@ export class ThreeRendererService {
    */
   zoomAtPoint(factor: number, screenX: number, screenY: number): void {
     if (!this.userControlEnabled) return;
+    if (this.focusLock) {
+      void this.zoomLocked(this.targetCamZ * factor, 0);
+      return;
+    }
     if (this.cameraMode === 'auto-fit') this.cameraMode = 'user-controlled';
 
     const rect = this.container!.getBoundingClientRect();
@@ -894,7 +925,7 @@ export class ThreeRendererService {
    * Pan camera by pixel amount
    */
   panCamera(deltaX: number, deltaY: number): void {
-    if (!this.userControlEnabled) return;
+    if (!this.userControlEnabled || this.focusLock) return;
     if (this.cameraMode === 'auto-fit') this.cameraMode = 'user-controlled';
 
     const rect = this.container!.getBoundingClientRect();
@@ -952,6 +983,11 @@ export class ThreeRendererService {
 
     // Clamp zoom first to avoid negative widths/heights
     this.targetCamZ = THREE.MathUtils.clamp(this.targetCamZ, this.computedMinCamZ, this.computedMaxCamZ);
+
+    // A locked view is placed on its item, which may sit near the map's edge
+    if (this.focusLock) {
+      return;
+    }
 
     const halfWidth = this.getVisibleWidth();
     const halfHeight = this.getVisibleHeight();
@@ -1095,11 +1131,30 @@ export class ThreeRendererService {
    * Null if the item has no mesh yet.
    */
   computeFocusFrame(photoData: PhotoData, fillRatio: number, headroomRatio: number): { x: number; y: number; z: number } | null {
-    const mesh = photoData.mesh;
-    if (!mesh) {
+    if (!photoData.mesh) {
       return null;
     }
+    const { minX, maxX, minY, maxY } = this.itemFootprintBounds(photoData.mesh, headroomRatio);
 
+    // At distance Z the visible height is 2 * Z * tan(FOV/2) and the visible
+    // width that times the aspect; fit whichever needs the greater distance
+    const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.FOV_DEG) / 2);
+    const fill = Math.max(0.01, fillRatio);
+    const zForHeight = (maxY - minY) / (2 * fill * tanHalfFov);
+    const zForWidth = (maxX - minX) / (2 * fill * tanHalfFov * this.camera.aspect);
+
+    return {
+      x: (minX + maxX) / 2,
+      y: (minY + maxY) / 2,
+      z: THREE.MathUtils.clamp(Math.max(zForHeight, zForWidth), this.computedMinCamZ, this.computedMaxCamZ),
+    };
+  }
+
+  /**
+   * World-space, screen-aligned bounds of an item's rotated rectangle, extended
+   * upward in its own frame by `headroomRatio` of its width.
+   */
+  private itemFootprintBounds(mesh: THREE.Mesh, headroomRatio: number): { minX: number; maxX: number; minY: number; maxY: number } {
     const geometry = mesh.geometry;
     if (!geometry.boundingBox) {
       geometry.computeBoundingBox();
@@ -1122,18 +1177,78 @@ export class ThreeRendererService {
       minY = Math.min(minY, corner.y);
       maxY = Math.max(maxY, corner.y);
     }
+    return { minX, maxX, minY, maxY };
+  }
 
-    // At distance Z the visible height is 2 * Z * tan(FOV/2) and the visible
-    // width that times the aspect; fit whichever needs the greater distance
+  /**
+   * Hold the view on an item: frame it in the part of the screen the insets
+   * leave free, and from then on allow no panning and zooming only in, around
+   * the item, until {@link unlockFocus}. Item dragging is off too.
+   *
+   * @param insets The pixels a panel covers; read again on every zoom and resize.
+   */
+  lockFocusOnItem(photoId: string, insets: () => ScreenInsets, durationSec = 0.6): Promise<void> {
+    this.focusLock = { photoId, insets };
+    this.isPanning = false;
+    this.cameraMode = 'user-controlled';
+    return this.zoomLocked(Infinity, durationSec);
+  }
+
+  /** Let the view go again. The camera stays where it is. */
+  unlockFocus(): void {
+    this.focusLock = null;
+  }
+
+  /**
+   * Move the locked view to the given distance, clamped between the closest
+   * zoom and the item's framing, keeping the item centred in the free area.
+   * Supersedes any camera animation in flight.
+   */
+  private zoomLocked(targetZ: number, durationSec: number): Promise<void> {
+    const frame = this.focusLockFrame(targetZ);
+    if (!frame) {
+      return Promise.resolve();
+    }
+    this.wakeUpRenderLoop();
+    return this.animateCameraToZoomLevel(frame.x, frame.y, frame.z, durationSec);
+  }
+
+  /**
+   * Camera target that puts the locked item's centre at the centre of the free
+   * area, at `targetZ` clamped so the item never fills less than its framing.
+   * Null when nothing is locked or the item has no mesh.
+   */
+  private focusLockFrame(targetZ: number): { x: number; y: number; z: number } | null {
+    const lock = this.focusLock;
+    const mesh = lock ? this.photoIdToMesh.get(lock.photoId) : undefined;
+    if (!lock || !mesh || !this.container) {
+      return null;
+    }
+
+    const { minX, maxX, minY, maxY } = this.itemFootprintBounds(mesh, 0);
+    const width = this.container.clientWidth;
+    const height = this.container.clientHeight;
+    const insets = lock.insets();
+    const freeWidth = Math.max(1, width - insets.left - insets.right);
+    const freeHeight = Math.max(1, height - insets.top - insets.bottom);
+
+    // The framing: the item fills FOCUS_LOCK_FILL of the free area in its tighter dimension
     const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.FOV_DEG) / 2);
-    const fill = Math.max(0.01, fillRatio);
-    const zForHeight = (maxY - minY) / (2 * fill * tanHalfFov);
-    const zForWidth = (maxX - minX) / (2 * fill * tanHalfFov * this.camera.aspect);
+    const fill = ThreeRendererService.FOCUS_LOCK_FILL;
+    const zForHeight = (maxY - minY) / (2 * fill * (freeHeight / height) * tanHalfFov);
+    const zForWidth = (maxX - minX) / (2 * fill * (freeWidth / width) * tanHalfFov * this.camera.aspect);
+    const framingZ = THREE.MathUtils.clamp(Math.max(zForHeight, zForWidth), this.computedMinCamZ, this.computedMaxCamZ);
+    const z = THREE.MathUtils.clamp(targetZ, this.computedMinCamZ, framingZ);
 
+    // Offset the camera so the item's centre lands on the free area's centre
+    const ndcX = ((insets.left + freeWidth / 2) / width) * 2 - 1;
+    const ndcY = 1 - ((insets.top + freeHeight / 2) / height) * 2;
+    const halfHeight = z * tanHalfFov;
+    const halfWidth = halfHeight * this.camera.aspect;
     return {
-      x: (minX + maxX) / 2,
-      y: (minY + maxY) / 2,
-      z: THREE.MathUtils.clamp(Math.max(zForHeight, zForWidth), this.computedMinCamZ, this.computedMaxCamZ),
+      x: (minX + maxX) / 2 - ndcX * halfWidth,
+      y: (minY + maxY) / 2 - ndcY * halfHeight,
+      z,
     };
   }
 
@@ -3131,7 +3246,7 @@ export class ThreeRendererService {
       const intersectedMesh = firstInteractiveIntersection.object as THREE.Mesh;
       
       // Check if this mesh is draggable (has drag callback AND not marked as hover-only)
-      const canDrag = this.dragCallbacks.has(intersectedMesh) && !this.hoverOnlyMeshes.has(intersectedMesh);
+      const canDrag = !this.focusLock && this.dragCallbacks.has(intersectedMesh) && !this.hoverOnlyMeshes.has(intersectedMesh);
       if (canDrag) {
         this.isDragging = true;
         this.draggedMesh = intersectedMesh;
@@ -3175,7 +3290,7 @@ export class ThreeRendererService {
     }
 
     // Start panning if not dragging a photo and user controls are enabled
-    if (this.userControlEnabled) {
+    if (this.userControlEnabled && !this.focusLock) {
       if (this.cameraMode === 'auto-fit') this.cameraMode = 'user-controlled';
       this.isPanning = true;
       this.panStartMouse.set(event.clientX, event.clientY);
@@ -3250,6 +3365,14 @@ export class ThreeRendererService {
       const deltaY = event.clientY - this.panStartMouse.y;
       this.panCamera(deltaX, deltaY);
       this.panStartMouse.set(event.clientX, event.clientY);
+    } else if (this.focusLock) {
+      // Nothing on the map responds to clicks while the view is held on an item
+      if (this.hoveredMesh) {
+        this.hoveredMesh = null;
+        this.hoveredItemSignal.set(false);
+      }
+      this.setSvgHoverOverlayHotspot(null);
+      this.setCanvasCursor('default');
     } else {
       // Check for hover effects
       this.raycaster.setFromCamera(this.mouse, this.camera);
@@ -3780,8 +3903,9 @@ export class ThreeRendererService {
       let fisheyeUpdated = false;
       let fisheyeReset = false;
 
-      // Apply fisheye only while pointer interaction is active.
-      if (this.fisheyeEnabled && this.fisheyePointerActive) {
+      // Apply fisheye only while pointer interaction is active, and never while
+      // the view is held on an item: it would resize the item being described
+      if (this.fisheyeEnabled && this.fisheyePointerActive && !this.focusLock) {
         this.applyFisheyeEffect();
         fisheyeUpdated = true;
       } else if (this.fisheyeAffectedMeshes.size > 0 || this.topFisheyeMesh) {
@@ -3845,6 +3969,12 @@ export class ThreeRendererService {
 
     // Recompute zoom limits for new aspect ratio
     this.recomputeZoomLimits();
+
+    // A locked view keeps its item centred in the (resized) free area
+    if (this.focusLock) {
+      void this.zoomLocked(this.targetCamZ, 0);
+      return;
+    }
 
     // If auto-fit, re-center and re-zoom
     if (this.cameraMode === 'auto-fit') {
@@ -4380,6 +4510,9 @@ export class ThreeRendererService {
    */
   private animatedZoomAtPoint(factor: number, screenX: number, screenY: number, durationSec: number): Promise<void> {
     if (!this.userControlEnabled) return Promise.resolve();
+    if (this.focusLock) {
+      return this.zoomLocked(this.targetCamZ * factor, durationSec);
+    }
     if (this.cameraMode === 'auto-fit') this.cameraMode = 'user-controlled';
 
     const startZ = this.targetCamZ;

@@ -12,7 +12,7 @@ import { TaxonomyService } from '../shared/taxonomy.service';
 import { NowTargetService, isNowTargetExpired } from '../shared/now-target.service';
 import { FisheyeSettings } from './settings-panel.component';
 import { PhotoData, PhotoAnimationState, PhotoMetadata } from './photo-data';
-import { ThreeRendererService } from './three-renderer.service';
+import { ScreenInsets, ThreeRendererService } from './three-renderer.service';
 import { LayoutStrategy } from './layout-strategy.interface';
 import { TaxonomyLayoutStrategy } from './taxonomy-layout-strategy';
 import { SvgBackgroundLayoutStrategy } from './svg-background-layout-strategy';
@@ -61,8 +61,12 @@ const DRAG_ALL_ALLOWED_PROPERTIES = 'layout_x,layout_y,plausibility,favorable_fu
 export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
   /** Width of the assumptions sidebar on wider screens (matches assumptions-sidebar.component.less). */
   private static readonly SIDEBAR_WIDTH_PX = 500;
-  /** At or below this width the sidebar covers the whole screen (matches the mobile breakpoint). */
-  private static readonly SIDEBAR_FULL_WIDTH_MAX_PX = 768;
+  /** At or below this width the form opens as a bottom drawer instead (matches the mobile breakpoint). */
+  private static readonly DRAWER_MAX_SCREEN_WIDTH_PX = 768;
+  /** Share of the screen height the bottom drawer takes (matches assumptions-sidebar.component.less). */
+  private static readonly DRAWER_HEIGHT_RATIO = 0.6;
+  /** Room kept free above the item on phones, for the title and the top controls. */
+  private static readonly DRAWER_TOP_CLEARANCE_PX = 56;
   @ViewChild('container', { static: true }) container!: ElementRef;
   @ViewChild('titleElement') titleElement?: ElementRef;
   private router = inject(Router);
@@ -112,8 +116,6 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
   assumptionsFormOpen = computed(() => this.assumptions()?.formOpen === true);
   /** The item a click is zooming into; its prompt shows once the zoom lands, unless it was dismissed meanwhile. */
   private pendingAssumptionsPromptId: string | null = null;
-  /** How far (px) the camera was shifted left to keep the item in view beside the open sidebar. */
-  private assumptionsCameraShift = 0;
   private assumptionsPrompt = viewChild(AssumptionsPromptComponent);
   private injector = inject(Injector);
   fisheyeEnabled = signal(false);
@@ -696,8 +698,7 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
     }
 
     // Nothing may compete with the tour for the camera or the pointer
-    // (the tour takes the camera, so a sidebar's camera shift needs no undoing)
-    this.closeAssumptions({ restoreCamera: false });
+    this.closeAssumptions();
     this.dragAllControlsOpen.set(false);
     this.searchActive.set(false);
     this.filtersBarOpen.set(false);
@@ -1252,7 +1253,7 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
       photoHeight: PHOTO_CONSTANTS.PHOTO_HEIGHT
     });
 
-    // Set up click callbacks for evaluation sidebar
+    // Clicks on items and on the map background
     this.rendererService.setPhotoClickCallback((photoId: string) => {
       this.onPhotoClick(photoId);
     });
@@ -1441,6 +1442,8 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
     if (this.layoutChangeInProgress) {
       return;
     }
+    // A new layout moves the items, so the form's item would leave the view
+    this.closeAssumptions();
     
     if (!this.workspace()) {
       console.error('Workspace not set');
@@ -1495,6 +1498,8 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
     if (this.layoutChangeInProgress) {
       return;
     }
+    // A new layout moves the items, so the form's item would leave the view
+    this.closeAssumptions();
 
     if (!this.workspace()) {
       console.error('Workspace not set');
@@ -1634,6 +1639,8 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
     if (this.layoutChangeInProgress) {
       return;
     }
+    // A new layout moves the items, so the form's item would leave the view
+    this.closeAssumptions();
     
     this.layoutChangeInProgress = true;
     try {
@@ -1849,6 +1856,8 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
     if (this.layoutChangeInProgress) {
       return;
     }
+    // A new layout moves the items, so the form's item would leave the view
+    this.closeAssumptions();
     
     this.layoutChangeInProgress = true;
     try {
@@ -2226,15 +2235,18 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
   /**
    * Handle photo click: zoom into the item, then invite the viewer to record
    * their assumptions about it. The same for every viewer, admin or not.
+   * Ignored while a form is open: the view is held on that form's item.
    * Also updates URL hash with item ID
    */
   onPhotoClick(photoId: string): void {
+    if (this.assumptionsFormOpen()) {
+      return;
+    }
     this.updateHashState({ itemId: photoId });
     // Bump z-index for this item
     this.updateActiveItemZIndex();
 
-    // The zoom below takes the camera, so there is no shift to undo
-    this.closeAssumptions({ restoreCamera: false });
+    this.closeAssumptions();
     this.pendingAssumptionsPromptId = photoId;
     this.focusOnItem(photoId, { animateFromFull: true, fromShowOnMap: true })
       .then((focused) => {
@@ -2260,65 +2272,69 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
     });
   }
 
-  /** Open the prompted item's assumptions form in the sidebar. */
+  /**
+   * Open the prompted item's assumptions form: in the sidebar, or the bottom
+   * drawer on phones. The view is held on the item while the form is open.
+   */
   openAssumptionsForm(): void {
     const current = this.assumptions();
     if (!current || current.formOpen) {
       return;
     }
     this.assumptions.set({ ...current, formOpen: true });
-    this.highlightAssumptionsItem(current.item.id);
-    // Keep the item in view: centre it in the space left of the sidebar.
-    // On narrow screens the sidebar covers everything, so there is nothing to gain.
-    if (window.innerWidth > ShowcaseWsComponent.SIDEBAR_FULL_WIDTH_MAX_PX) {
-      this.assumptionsCameraShift = ShowcaseWsComponent.SIDEBAR_WIDTH_PX / 2;
-      this.rendererService.panCamera(-this.assumptionsCameraShift, 0);
-    }
+    this.focusAssumptionsItem(current.item.id);
   }
 
-  /** Close the sidebar's form, back to the item's prompt. */
+  /** Close the form, back to the item's prompt. */
   closeAssumptionsForm(): void {
     const current = this.assumptions();
     if (!current?.formOpen) {
       return;
     }
-    this.restoreAssumptionsCamera();
-    this.highlightAssumptionsItem(null);
+    this.focusAssumptionsItem(null);
     this.assumptions.set({ ...current, formOpen: false });
     // Focus was in the sidebar; hand it to the prompt that replaces it
     afterNextRender(() => this.assumptionsPrompt()?.focus(), { injector: this.injector });
   }
 
   /** Dismiss the prompt and the form, and cancel a prompt still waiting on its zoom. */
-  closeAssumptions(options: { restoreCamera?: boolean } = {}): void {
+  closeAssumptions(): void {
     this.pendingAssumptionsPromptId = null;
-    if (options.restoreCamera === false) {
-      this.assumptionsCameraShift = 0;
-    } else {
-      this.restoreAssumptionsCamera();
-    }
     if (this.assumptionsFormOpen()) {
-      this.highlightAssumptionsItem(null);
+      this.focusAssumptionsItem(null);
     }
     this.assumptions.set(null);
   }
 
   /**
-   * While the form is open, its item stays sharp in front and the rest of the
-   * map fades slightly, so it is clear which screenshot the form is about.
+   * While the form is open, hold the view on its item: framed in the space the
+   * panel leaves free, with no panning and zoom only in (see
+   * ThreeRendererService.lockFocusOnItem). The item stays sharp in front and
+   * the rest of the map fades slightly, so it is clear which screenshot the
+   * form is about. With null, let the view go; the camera stays where it is.
    */
-  private highlightAssumptionsItem(itemId: string | null): void {
-    this.rendererService.setFocusPhotoId(itemId);
+  private focusAssumptionsItem(itemId: string | null): void {
     if (itemId) {
+      void this.rendererService.lockFocusOnItem(itemId, () => this.assumptionsPanelInsets());
+      this.rendererService.setFocusPhotoId(itemId);
       this.rendererService.setFocusDimming('subtle');
+    } else {
+      this.rendererService.unlockFocus();
+      this.rendererService.setFocusPhotoId(null);
     }
   }
 
-  private restoreAssumptionsCamera(): void {
-    if (this.assumptionsCameraShift) {
-      this.rendererService.panCamera(this.assumptionsCameraShift, 0);
-      this.assumptionsCameraShift = 0;
+  /** The part of the screen the form's panel covers: the right sidebar, or the bottom drawer on phones. */
+  private assumptionsPanelInsets(): ScreenInsets {
+    if (window.innerWidth > ShowcaseWsComponent.DRAWER_MAX_SCREEN_WIDTH_PX) {
+      return { top: 0, right: ShowcaseWsComponent.SIDEBAR_WIDTH_PX, bottom: 0, left: 0 };
     }
+    return {
+      top: ShowcaseWsComponent.DRAWER_TOP_CLEARANCE_PX,
+      right: 0,
+      bottom: Math.round(window.innerHeight * ShowcaseWsComponent.DRAWER_HEIGHT_RATIO),
+      left: 0,
+    };
   }
 
   /**
@@ -2415,9 +2431,13 @@ export class ShowcaseWsComponent implements AfterViewInit, OnDestroy {
   private readonly DEFAULT_FOCUS_ZOOM = 800;
 
   /**
-   * Handle background click - close the assumptions prompt and sidebar
+   * Handle background click - close the assumptions prompt. Ignored while a
+   * form is open, so a stray tap cannot close it.
    */
   onBackgroundClick(): void {
+    if (this.assumptionsFormOpen()) {
+      return;
+    }
     this.closeAssumptions();
     this.updateHashState({ itemId: null });
     // Reset z-index for all items

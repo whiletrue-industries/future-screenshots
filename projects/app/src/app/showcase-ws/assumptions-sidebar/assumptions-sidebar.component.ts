@@ -4,9 +4,9 @@ import { DomSanitizer } from '@angular/platform-browser';
 import { AssumptionsItem, assumptionsFormEmbedUrl } from '../assumptions-form';
 
 /**
- * The showcase sidebar: the assumptions form for the item the viewer zoomed
- * into. Non-modal, so the screenshot stays in view beside it while the viewer
- * describes it.
+ * The showcase sidebar – a bottom drawer on phones – with the assumptions form
+ * for the item the viewer zoomed into. Non-modal: the showcase keeps the item
+ * in view beside or above it while the viewer describes it.
  */
 @Component({
   selector: 'app-assumptions-sidebar',
